@@ -1,0 +1,71 @@
+clear; clc; close all;
+% --- 1. Parameters ---
+numBits = 1000;
+fs = 1000; T = 0.1; fc = 10;
+sps = fs * T;               % 100 samples per bit
+SNR = 10;                   
+% Pre-allocate memory using zeros
+total_samples = numBits * sps;
+mod_wave = zeros(1, total_samples);
+ray_wave = zeros(1, total_samples);
+ric_wave = zeros(1, total_samples);
+nak_wave = zeros(1, total_samples);
+% --- 2. Generation & Fading (Bit by Bit) ---
+bits = randi([0 1], 1, numBits); 
+t_bit = (0:sps-1)/fs;       % Time vector for just one bit
+for i = 1:numBits
+    % Start and End position in the long signal
+    idx = (i-1)*sps + 1 : i*sps;
+    
+    % A. BPSK Modulation
+    if bits(i) == 0
+        seg = sin(2*pi*fc*t_bit);        % Phase 0
+    else
+        seg = sin(2*pi*fc*t_bit + pi);   % Phase 180
+    end
+    mod_wave(idx) = seg;
+    
+    % B. Apply Fading (One random value per bit)
+    h_ray = abs(randn + 1j*randn);
+    h_ric = abs((randn + 2) + 1j*randn);
+    h_nak = sqrt(gamrnd(2, 1));
+    
+    ray_wave(idx) = seg .* h_ray;
+    ric_wave(idx) = seg .* h_ric;
+    nak_wave(idx) = seg .* h_nak;
+end
+% --- 3. Add AWGN (Using inbuilt function) ---
+noisy_ray = awgn(ray_wave, SNR, 'measured');
+noisy_ric = awgn(ric_wave, SNR, 'measured');
+noisy_nak = awgn(nak_wave, SNR, 'measured');
+% --- 4. Demodulation (Bit by Bit) ---
+rx_ray = zeros(1, numBits);
+rx_ric = zeros(1, numBits);
+rx_nak = zeros(1, numBits);
+for i = 1:numBits
+    idx = (i-1)*sps + 1 : i*sps;
+    
+    % Decision: If correlation with carrier is negative, it's bit 1
+    if sum(noisy_ray(idx) .* sin(2*pi*fc*t_bit)) < 0, rx_ray(i) = 1; end
+    if sum(noisy_ric(idx) .* sin(2*pi*fc*t_bit)) < 0, rx_ric(i) = 1; end
+    if sum(noisy_nak(idx) .* sin(2*pi*fc*t_bit)) < 0, rx_nak(i) = 1; end
+end
+% --- 5. Bit Error Calculation (Inbuilt) ---
+[~, ber_ray] = biterr(bits, rx_ray);
+[~, ber_ric] = biterr(bits, rx_ric);
+[~, ber_nak] = biterr(bits, rx_nak);
+% --- 6. Plotting ---
+t_total = (0:total_samples-1)/fs;
+p = 1:sps*5; % Show first 5 bits
+figure('Color', 'w');
+subplot(3,1,1); plot(t_total(p), noisy_ray(p));
+title(['Rayleigh + AWGN (BER: ', num2str(ber_ray), ')']); grid on;
+subplot(3,1,2); plot(t_total(p), noisy_ric(p), 'g');
+title(['Rician + AWGN (BER: ', num2str(ber_ric), ')']); grid on;
+subplot(3,1,3); plot(t_total(p), noisy_nak(p), 'r');
+title(['Nakagami + AWGN (BER: ', num2str(ber_nak), ')']); grid on;
+xlabel('Time (s)');
+
+
+
+
